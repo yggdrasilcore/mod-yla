@@ -811,7 +811,8 @@ public:
         PLAYERHOOK_ON_UPDATE_SKILL,
         PLAYERHOOK_CAN_RESURRECT,
         PLAYERHOOK_ON_PLAYER_RELEASED_GHOST,
-        PLAYERHOOK_ON_PLAYER_PVP_FLAG_CHANGE
+        PLAYERHOOK_ON_PLAYER_PVP_FLAG_CHANGE,
+        PLAYERHOOK_ON_AFTER_SET_VISIBLE_ITEM_SLOT
     }) { }
 
     // MAP
@@ -885,6 +886,12 @@ public:
     void OnPlayerEquip(Player* player, Item* it, uint8 bag, uint8 slot, bool /*update*/) override
     {
         YLA::GetMapStateOrGlobal(player->GetMapId(), player->GetInstanceId())->OnEquip(player, it, bag, slot);
+    }
+
+    // MAP
+    void OnPlayerAfterSetVisibleItemSlot(Player* player, uint8 slot, Item* item) override
+    {
+        YLA::GetMapStateOrGlobal(player->GetMapId(), player->GetInstanceId())->OnAfterSetVisibleItemSlot(player, slot, item);
     }
 
     // MAP

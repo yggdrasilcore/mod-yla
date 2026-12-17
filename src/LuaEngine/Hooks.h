@@ -248,6 +248,7 @@ namespace Hooks
         PLAYER_EVENT_ON_RELEASED_GHOST              =     73,       // (event, player)
         PLAYER_EVENT_ON_ENTER_TRANSPORT             =     74,       // (event, player, transport)
         PLAYER_EVENT_ON_LEAVE_TRANSPORT             =     75,       // (event, player, transport)
+        PLAYER_EVENT_ON_AFTER_SET_VISIBLE_ITEM_SLOT =     76,       // (event, player, slot, item)
 
         PLAYER_EVENT_COUNT
     };

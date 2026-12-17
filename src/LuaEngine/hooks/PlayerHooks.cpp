@@ -155,6 +155,16 @@ void YLA::OnEquip(Player* pPlayer, Item* pItem, uint8 bag, uint8 slot)
 }
 
 // MAP
+void YLA::OnAfterSetVisibleItemSlot(Player* pPlayer, uint8 slot, Item* pItem)
+{
+    START_HOOK_MAP(PLAYER_EVENT_ON_AFTER_SET_VISIBLE_ITEM_SLOT);
+    Push(pPlayer);
+    Push(slot);
+    Push(pItem);
+    CallAllFunctions(PlayerEventBindings, key);
+}
+
+// MAP
 InventoryResult YLA::OnCanUseItem(const Player* pPlayer, uint32 itemEntry)
 {
     START_HOOK_MAP_WITH_RETVAL(PLAYER_EVENT_ON_CAN_USE_ITEM, EQUIP_ERR_OK);
