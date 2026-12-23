@@ -128,6 +128,19 @@ namespace LuaItemTemplate
     }
 
     /**
+     * Returns the [ItemTemplate]'s max count.
+     *
+     * A value of 0 or less means there is no limit.
+     *
+     * @return int32 maxCount
+     */
+    int GetMaxCount(lua_State* L, ItemTemplate* itemTemplate)
+    {
+        YLA::Push(L, itemTemplate->MaxCount);
+        return 1;
+    }
+
+    /**
      * Returns the [ItemTemplate]'s purchase price.
      *
      * @return int32 buyPrice
