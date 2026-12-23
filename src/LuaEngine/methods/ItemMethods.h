@@ -670,22 +670,51 @@ namespace LuaItem
     }
 
     /**
-     * Sets the text of the [Item] and marks it as readable.
+     * Returns the text of the [Item].
+     *
+     * @return string text
+     */
+    int GetText(lua_State* L, Item* item)
+    {
+        YLA::Push(L, item->GetText());
+        return 1;
+    }
+
+    /**
+     * Sets the text of the [Item].
      *
      * @param string text : empty text removes the readable flag
+     * @param bool readable = true : whether the client should be able to read the text
      */
     int SetText(lua_State* L, Item* item)
     {
         std::string text = YLA::CHECKVAL<std::string>(L, 2);
+        bool readable = YLA::CHECKVAL<bool>(L, 3, true);
         item->SetText(text);
 
-        if (text.empty())
-            item->RemoveFlag(ITEM_FIELD_FLAGS, ITEM_FIELD_FLAG_READABLE);
-        else
+        if (readable && !text.empty())
             item->SetFlag(ITEM_FIELD_FLAGS, ITEM_FIELD_FLAG_READABLE);
+        else
+            item->RemoveFlag(ITEM_FIELD_FLAGS, ITEM_FIELD_FLAG_READABLE);
 
         if (Player* owner = item->GetOwner())
             item->SetState(ITEM_CHANGED, owner);
+
+        return 0;
+    }
+
+    /**
+     * Marks the [Item] as a wrapped gift from the [Player].
+     *
+     * @param [Player] player : sender shown by the client as the gift creator
+     */
+    int SetGiftCreator(lua_State* L, Item* item)
+    {
+        Player* player = YLA::CHECKOBJ<Player>(L, 2);
+
+        item->SetGuidValue(ITEM_FIELD_GIFTCREATOR, player->GET_GUID());
+        item->SetFlag(ITEM_FIELD_FLAGS, ITEM_FIELD_FLAG_WRAPPED);
+        item->SetState(ITEM_CHANGED, player);
 
         return 0;
     }

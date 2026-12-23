@@ -1157,7 +1157,9 @@ YLARegister<Item> ItemMethods[] =
     { "SetOwner", &LuaItem::SetOwner },
     { "SetBinding", &LuaItem::SetBinding },
     { "SetCount", &LuaItem::SetCount },
+    { "GetText", &LuaItem::GetText },
     { "SetText", &LuaItem::SetText },
+    { "SetGiftCreator", &LuaItem::SetGiftCreator },
     { "SetRandomProperty", &LuaItem::SetRandomProperty },
     { "SetRandomSuffix", &LuaItem::SetRandomSuffix },
 
