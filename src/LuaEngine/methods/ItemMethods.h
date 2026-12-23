@@ -670,6 +670,22 @@ namespace LuaItem
     }
 
     /**
+     * Sets the text of the [Item].
+     *
+     * @param string text
+     */
+    int SetText(lua_State* L, Item* item)
+    {
+        std::string text = YLA::CHECKVAL<std::string>(L, 2);
+        item->SetText(text);
+
+        if (Player* owner = item->GetOwner())
+            item->SetState(ITEM_CHANGED, owner);
+
+        return 0;
+    }
+
+    /**
      * Sets the specified enchantment of the [Item] to the specified slot
      *
      * @param uint32 enchantId : the ID of the enchant to be applied

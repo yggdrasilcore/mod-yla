@@ -1157,6 +1157,7 @@ YLARegister<Item> ItemMethods[] =
     { "SetOwner", &LuaItem::SetOwner },
     { "SetBinding", &LuaItem::SetBinding },
     { "SetCount", &LuaItem::SetCount },
+    { "SetText", &LuaItem::SetText },
     { "SetRandomProperty", &LuaItem::SetRandomProperty },
     { "SetRandomSuffix", &LuaItem::SetRandomSuffix },
 
@@ -1200,6 +1201,7 @@ YLARegister<ItemTemplate> ItemTemplateMethods[] =
     { "GetFlags", &LuaItemTemplate::GetFlags },
     { "GetExtraFlags", &LuaItemTemplate::GetExtraFlags },
     { "GetBuyCount", &LuaItemTemplate::GetBuyCount },
+    { "GetMaxCount", &LuaItemTemplate::GetMaxCount },
     { "GetBuyPrice", &LuaItemTemplate::GetBuyPrice },
     { "GetSellPrice", &LuaItemTemplate::GetSellPrice },
     { "GetInventoryType", &LuaItemTemplate::GetInventoryType },
