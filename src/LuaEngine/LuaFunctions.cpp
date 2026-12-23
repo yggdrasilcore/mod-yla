@@ -28,6 +28,7 @@ extern "C"
 #include "GroupMethods.h"
 #include "GuildMethods.h"
 #include "GameObjectMethods.h"
+#include "DynamicObjectMethods.h"
 #include "YLAQueryMethods.h"
 #include "AuraMethods.h"
 #include "ItemMethods.h"
@@ -51,6 +52,8 @@ extern "C"
 // DBCStores includes
 #include "GemPropertiesEntryMethods.h"
 #include "SpellEntryMethods.h"
+#include "TalentEntryMethods.h"
+#include "TalentTabEntryMethods.h"
 
 YLAGlobalRegister GlobalMethods[] =
 {
@@ -79,6 +82,7 @@ YLAGlobalRegister GlobalMethods[] =
     { "RegisterSpellEvent", &LuaGlobalFunctions::RegisterSpellEvent },
     { "RegisterAuraEvent", &LuaGlobalFunctions::RegisterAuraEvent },
     { "RegisterAllCreatureEvent", &LuaGlobalFunctions::RegisterAllCreatureEvent },
+    { "RegisterTransportEvent", &LuaGlobalFunctions::RegisterTransportEvent },
 
 
     { "ClearBattleGroundEvents", &LuaGlobalFunctions::ClearBattleGroundEvents },
@@ -105,6 +109,7 @@ YLAGlobalRegister GlobalMethods[] =
     { "ClearSpellEvents", &LuaGlobalFunctions::ClearSpellEvents },
     { "ClearAuraEvents", &LuaGlobalFunctions::ClearAuraEvents },
     { "ClearAllCreatureEvents", &LuaGlobalFunctions::ClearAllCreatureEvents },
+    { "ClearTransportEvents", &LuaGlobalFunctions::ClearTransportEvents },
 
     // Getters
     { "GetLuaEngine", &LuaGlobalFunctions::GetLuaEngine },
@@ -214,6 +219,9 @@ YLAGlobalRegister GlobalMethods[] =
     { "HttpRequest", &LuaGlobalFunctions::HttpRequest },
     { "SetOwnerHalaa", &LuaGlobalFunctions::SetOwnerHalaa, METHOD_REG_WORLD },
     { "LookupEntry", &LuaGlobalFunctions::LookupEntry },
+    { "GetDBCEntries", &LuaGlobalFunctions::GetDBCEntries },
+    { "GetDBCEntryCount", &LuaGlobalFunctions::GetDBCEntryCount },
+    { "GetDBCNames", &LuaGlobalFunctions::GetDBCNames },
     { "SetWintergraspDefenderTeam", &LuaGlobalFunctions::SetWintergraspDefenderTeam, METHOD_REG_WORLD },
     { "SetWintergraspTimer", &LuaGlobalFunctions::SetWintergraspTimer, METHOD_REG_WORLD },
     { "StartWintergraspBattle", &LuaGlobalFunctions::StartWintergraspBattle, METHOD_REG_WORLD },
@@ -284,9 +292,11 @@ YLARegister<WorldObject> WorldObjectMethods[] =
     { "GetPlayersInRange", &LuaWorldObject::GetPlayersInRange },
     { "GetCreaturesInRange", &LuaWorldObject::GetCreaturesInRange },
     { "GetGameObjectsInRange", &LuaWorldObject::GetGameObjectsInRange },
+    { "GetDynamicObjectsInRange", &LuaWorldObject::GetDynamicObjectsInRange },
     { "GetNearestPlayer", &LuaWorldObject::GetNearestPlayer },
     { "GetNearestGameObject", &LuaWorldObject::GetNearestGameObject },
     { "GetNearestCreature", &LuaWorldObject::GetNearestCreature },
+    { "GetNearestDynamicObject", &LuaWorldObject::GetNearestDynamicObject },
     { "GetNearObject", &LuaWorldObject::GetNearObject },
     { "GetNearObjects", &LuaWorldObject::GetNearObjects },
     { "GetDistance", &LuaWorldObject::GetDistance },
@@ -375,7 +385,7 @@ YLARegister<Unit> UnitMethods[] =
     { "GetStat", &LuaUnit::GetStat },
     { "GetBaseSpellPower", &LuaUnit::GetBaseSpellPower },
     { "GetVehicleKit", &LuaUnit::GetVehicleKit },
-    // {"GetVehicle", &LuaUnit::GetVehicle},                           // :GetVehicle() - UNDOCUMENTED - Gets the Vehicle kit of the vehicle the unit is on
+    { "GetVehicle", &LuaUnit::GetVehicle },
     { "GetMovementType", &LuaUnit::GetMovementType },
     { "GetAttackers", &LuaUnit::GetAttackers },
     { "GetThreat", &LuaUnit::GetThreat },
@@ -607,6 +617,7 @@ YLARegister<Player> PlayerMethods[] =
     { "GetBonusTalentCount", &LuaPlayer::GetBonusTalentCount },
     { "GetKnownTaxiNodes", &LuaPlayer::GetKnownTaxiNodes },
     { "GetPet", &LuaPlayer::GetPet },
+    { "IsPetSpellAutocast", &LuaPlayer::IsPetSpellAutocast },
     { "GetPetCount", &LuaPlayer::GetPetCount },
     { "GetStabledPetCount", &LuaPlayer::GetStabledPetCount },
     { "GetMaxStableSlots", &LuaPlayer::GetMaxStableSlots },
@@ -618,6 +629,7 @@ YLARegister<Player> PlayerMethods[] =
     { "GetMostPointsTalentTree", &LuaPlayer::GetMostPointsTalentTree },
 
     // Setters
+    { "SetPetSpellAutocast", &LuaPlayer::SetPetSpellAutocast },
     { "SetTemporaryUnsummonedPetNumber", &LuaPlayer::SetTemporaryUnsummonedPetNumber },
     { "SetLastPetNumber", &LuaPlayer::SetLastPetNumber },
     { "SetLastPetSpell", &LuaPlayer::SetLastPetSpell },
@@ -934,7 +946,27 @@ YLARegister<ShadowPlayer> ShadowMethods[] =
     { "SendCommand", &LuaShadow::SendCommand },
     { "HasStrategy", &LuaShadow::HasStrategy },
     { "GetStrategies", &LuaShadow::GetStrategies },
+    { "GetAllStrategies", &LuaShadow::GetAllStrategies },
+    { "ToggleCombatStrategy", &LuaShadow::ToggleCombatStrategy },
+    { "ToggleNonCombatStrategy", &LuaShadow::ToggleNonCombatStrategy },
+    { "ToggleDeadStrategy", &LuaShadow::ToggleDeadStrategy },
     { "DoAction", &LuaShadow::DoAction },
+    { "EnableSpell", &LuaShadow::EnableSpell },
+    { "DisableSpell", &LuaShadow::DisableSpell },
+    { "IsSpellEnabled", &LuaShadow::IsSpellEnabled },
+    { "SuppressMovement", &LuaShadow::SuppressMovement },
+    { "ClearMovementSuppression", &LuaShadow::ClearMovementSuppression },
+    { "IsMovementSuppressed", &LuaShadow::IsMovementSuppressed },
+    { "SetTarget", &LuaShadow::SetTarget },
+    { "SetPrioritizedTargets", &LuaShadow::SetPrioritizedTargets },
+    { "SetPullTarget", &LuaShadow::SetPullTarget },
+    { "ClearTarget", &LuaShadow::ClearTarget },
+    { "GetTarget", &LuaShadow::GetTarget },
+    { "GetPrioritizedTargets", &LuaShadow::GetPrioritizedTargets },
+    { "GetPullTarget", &LuaShadow::GetPullTarget },
+    { "SuppressTargeting", &LuaShadow::SuppressTargeting },
+    { "ClearTargetingSuppression", &LuaShadow::ClearTargetingSuppression },
+    { "IsTargetingSuppressed", &LuaShadow::IsTargetingSuppressed },
 
     { NULL, NULL }
 };
@@ -1078,6 +1110,20 @@ YLARegister<GameObject> GameObjectMethods[] =
     { NULL, NULL }
 };
 
+YLARegister<DynamicObject> DynamicObjectMethods[] =
+{
+    // Getters
+    { "GetSpellId", &LuaDynamicObject::GetSpellId },
+    { "GetCaster", &LuaDynamicObject::GetCaster },
+    { "GetRadius", &LuaDynamicObject::GetRadius },
+    { "GetDuration", &LuaDynamicObject::GetDuration },
+
+    // Boolean
+    { "IsViewpoint", &LuaDynamicObject::IsViewpoint },
+
+    { NULL, NULL }
+};
+
 YLARegister<Item> ItemMethods[] =
 {
     // Getters
@@ -1119,6 +1165,7 @@ YLARegister<Item> ItemMethods[] =
     { "SetOwner", &LuaItem::SetOwner },
     { "SetBinding", &LuaItem::SetBinding },
     { "SetCount", &LuaItem::SetCount },
+    { "SetText", &LuaItem::SetText },
     { "SetRandomProperty", &LuaItem::SetRandomProperty },
     { "SetRandomSuffix", &LuaItem::SetRandomSuffix },
     { "SetRandomEnchant", &LuaItem::SetRandomEnchant },
@@ -1166,6 +1213,7 @@ YLARegister<ItemTemplate> ItemTemplateMethods[] =
     { "GetFlags", &LuaItemTemplate::GetFlags },
     { "GetExtraFlags", &LuaItemTemplate::GetExtraFlags },
     { "GetBuyCount", &LuaItemTemplate::GetBuyCount },
+    { "GetMaxCount", &LuaItemTemplate::GetMaxCount },
     { "GetBuyPrice", &LuaItemTemplate::GetBuyPrice },
     { "GetSellPrice", &LuaItemTemplate::GetSellPrice },
     { "GetInventoryType", &LuaItemTemplate::GetInventoryType },
@@ -1431,6 +1479,7 @@ YLARegister<Map> MapMethods[] =
     { "GetMapId", &LuaMap::GetMapId },
     { "GetAreaId", &LuaMap::GetAreaId },
     { "GetHeight", &LuaMap::GetHeight },
+    { "GetNearestFloor", &LuaMap::GetNearestFloor },
     { "GetWorldObject", &LuaMap::GetWorldObject },
     { "GetCreatures", &LuaMap::GetCreatures },
     { "GetCreaturesByAreaId", &LuaMap::GetCreaturesByAreaId },
@@ -1653,6 +1702,33 @@ YLARegister<GemPropertiesEntry> GemPropertiesEntryMethods[] =
     // Getters
     { "GetId", &LuaGemPropertiesEntry::GetId },
     { "GetSpellItemEnchantement", &LuaGemPropertiesEntry::GetSpellItemEnchantement },
+
+    { NULL, NULL }
+};
+
+YLARegister<TalentEntry> TalentEntryMethods[] =
+{
+    // Getters
+    { "GetId", &LuaTalentEntry::GetId },
+    { "GetTab", &LuaTalentEntry::GetTab },
+    { "GetRow", &LuaTalentEntry::GetRow },
+    { "GetCol", &LuaTalentEntry::GetCol },
+    { "GetRank", &LuaTalentEntry::GetRank },
+    { "GetRanks", &LuaTalentEntry::GetRanks },
+    { "GetDependsOn", &LuaTalentEntry::GetDependsOn },
+    { "GetDependsOnRank", &LuaTalentEntry::GetDependsOnRank },
+    { "GetAddToSpellBook", &LuaTalentEntry::GetAddToSpellBook },
+
+    { NULL, NULL }
+};
+
+YLARegister<TalentTabEntry> TalentTabEntryMethods[] =
+{
+    // Getters
+    { "GetId", &LuaTalentTabEntry::GetId },
+    { "GetClassMask", &LuaTalentTabEntry::GetClassMask },
+    { "GetPetTalentMask", &LuaTalentTabEntry::GetPetTalentMask },
+    { "GetTabPage", &LuaTalentTabEntry::GetTabPage },
 
     { NULL, NULL }
 };
@@ -2018,16 +2094,16 @@ void RegisterFunctions(YLA* E)
     YLATemplate<Object>::Register(E, "Object");
     YLATemplate<Object>::SetMethods(E, ObjectMethods);
 
-    YLATemplate<WorldObject>::Register(E, "WorldObject");
+    YLATemplate<WorldObject>::Register(E, "WorldObject", false, &YLATemplate<Object>::typeInfo);
     YLATemplate<WorldObject>::SetMethods(E, ObjectMethods);
     YLATemplate<WorldObject>::SetMethods(E, WorldObjectMethods);
 
-    YLATemplate<Unit>::Register(E, "Unit");
+    YLATemplate<Unit>::Register(E, "Unit", false, &YLATemplate<WorldObject>::typeInfo);
     YLATemplate<Unit>::SetMethods(E, ObjectMethods);
     YLATemplate<Unit>::SetMethods(E, WorldObjectMethods);
     YLATemplate<Unit>::SetMethods(E, UnitMethods);
 
-    YLATemplate<Player>::Register(E, "Player");
+    YLATemplate<Player>::Register(E, "Player", false, &YLATemplate<Unit>::typeInfo);
     YLATemplate<Player>::SetMethods(E, ObjectMethods);
     YLATemplate<Player>::SetMethods(E, WorldObjectMethods);
     YLATemplate<Player>::SetMethods(E, UnitMethods);
@@ -2037,7 +2113,7 @@ void RegisterFunctions(YLA* E)
     // Shadow: sub-class of Player for mod-shadows bots. Inherits the full
     // Player chain plus bot-specific ShadowMethods. Bots are viewed as
     // Shadows via Player:ToShadow() and converted back via Shadow:ToPlayer().
-    YLATemplate<ShadowPlayer>::Register(E, "Shadow");
+    YLATemplate<ShadowPlayer>::Register(E, "Shadow", false, &YLATemplate<Player>::typeInfo);
     YLATemplate<ShadowPlayer>::SetMethods(E, ObjectMethods);
     YLATemplate<ShadowPlayer>::SetMethods(E, WorldObjectMethods);
     YLATemplate<ShadowPlayer>::SetMethods(E, UnitMethods);
@@ -2045,29 +2121,34 @@ void RegisterFunctions(YLA* E)
     YLATemplate<ShadowPlayer>::SetMethods(E, PlayerShadowMethods);
     YLATemplate<ShadowPlayer>::SetMethods(E, ShadowMethods);
 
-    YLATemplate<Creature>::Register(E, "Creature");
+    YLATemplate<Creature>::Register(E, "Creature", false, &YLATemplate<Unit>::typeInfo);
     YLATemplate<Creature>::SetMethods(E, ObjectMethods);
     YLATemplate<Creature>::SetMethods(E, WorldObjectMethods);
     YLATemplate<Creature>::SetMethods(E, UnitMethods);
     YLATemplate<Creature>::SetMethods(E, CreatureMethods);
 
-    YLATemplate<GameObject>::Register(E, "GameObject");
+    YLATemplate<GameObject>::Register(E, "GameObject", false, &YLATemplate<WorldObject>::typeInfo);
     YLATemplate<GameObject>::SetMethods(E, ObjectMethods);
     YLATemplate<GameObject>::SetMethods(E, WorldObjectMethods);
     YLATemplate<GameObject>::SetMethods(E, GameObjectMethods);
     
-    YLATemplate<Transport>::Register(E, "Transport");
+    YLATemplate<Transport>::Register(E, "Transport", false, &YLATemplate<GameObject>::typeInfo);
     YLATemplate<Transport>::SetMethods(E, ObjectMethods);
     YLATemplate<Transport>::SetMethods(E, WorldObjectMethods);
     YLATemplate<Transport>::SetMethods(E, GameObjectMethods);
     YLATemplate<Transport>::SetMethods(E, TransportMethods);
 
-    YLATemplate<Corpse>::Register(E, "Corpse");
+    YLATemplate<Corpse>::Register(E, "Corpse", false, &YLATemplate<WorldObject>::typeInfo);
     YLATemplate<Corpse>::SetMethods(E, ObjectMethods);
     YLATemplate<Corpse>::SetMethods(E, WorldObjectMethods);
     YLATemplate<Corpse>::SetMethods(E, CorpseMethods);
 
-    YLATemplate<Item>::Register(E, "Item");
+    YLATemplate<DynamicObject>::Register(E, "DynamicObject", false, &YLATemplate<WorldObject>::typeInfo);
+    YLATemplate<DynamicObject>::SetMethods(E, ObjectMethods);
+    YLATemplate<DynamicObject>::SetMethods(E, WorldObjectMethods);
+    YLATemplate<DynamicObject>::SetMethods(E, DynamicObjectMethods);
+
+    YLATemplate<Item>::Register(E, "Item", false, &YLATemplate<Object>::typeInfo);
     YLATemplate<Item>::SetMethods(E, ObjectMethods);
     YLATemplate<Item>::SetMethods(E, ItemMethods);
 
@@ -2127,6 +2208,12 @@ void RegisterFunctions(YLA* E)
 
     YLATemplate<SpellEntry>::Register(E, "SpellEntry");
     YLATemplate<SpellEntry>::SetMethods(E, SpellEntryMethods);
+
+    YLATemplate<TalentEntry>::Register(E, "TalentEntry");
+    YLATemplate<TalentEntry>::SetMethods(E, TalentEntryMethods);
+
+    YLATemplate<TalentTabEntry>::Register(E, "TalentTabEntry");
+    YLATemplate<TalentTabEntry>::SetMethods(E, TalentTabEntryMethods);
 
     YLATemplate<CreatureTemplate>::Register(E, "CreatureTemplate");
 

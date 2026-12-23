@@ -17,17 +17,30 @@
 namespace LuaTransport
 {
     /**
-     * Returns a table of all passengers on the [Transport]
+     * Returns a table of all passengers on the [Transport], including the static
+     * creatures and gameobjects loaded with the transport's grid
      *
      * @return table passengers
      */
     int GetPassengers(lua_State* L, Transport* transport)
     {
-        Transport::PassengerSet const& passengers = transport->GetPassengers();
+        Transport::PassengerGuidSet passengers = transport->GetPassengerGuids();
+
+        MotionTransport* motionTransport = dynamic_cast<MotionTransport*>(transport);
+        if (motionTransport)
+        {
+            Transport::PassengerGuidSet const staticPassengers = motionTransport->GetStaticPassengerGuids();
+            passengers.insert(staticPassengers.begin(), staticPassengers.end());
+        }
+
         lua_newtable(L);
         int i = 1;
-        for (WorldObject* passenger : passengers)
+        for (ObjectGuid const& guid : passengers)
         {
+            WorldObject* passenger = transport->GetPassenger(guid);
+            bool const listed = transport->HasPassenger(guid) || (motionTransport && motionTransport->HasStaticPassenger(guid));
+            if (!passenger || !listed)
+                continue;
             YLA::Push(L, passenger);
             lua_rawseti(L, -2, i++);
         }
@@ -55,6 +68,8 @@ namespace LuaTransport
     {
         WorldObject* passenger = YLA::CHECKOBJ<WorldObject>(L, 2);
         bool withAll = YLA::CHECKVAL<bool>(L, 3, false);
+        if (!passenger->IsInWorld() || !transport->IsInWorld() || passenger->GetMap() != transport->GetMap())
+            return 0;
         transport->AddPassenger(passenger, withAll);
         return 0;
     }

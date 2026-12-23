@@ -795,6 +795,8 @@ namespace LuaGlobalFunctions
      * @values [67, PLAYER_EVENT_ON_PVP_FLAG_CHANGE, "MAP", <event: number, player: Player, state: boolean>, ""]
      * @values [68, PLAYER_EVENT_ON_DISPLAYID_CHANGE, "MAP", <event: number, player: Player, displayId: number>, ""]
      * @values [73, PLAYER_EVENT_ON_RELEASED_GHOST, "MAP", <event: number, player: Player>, ""]
+     * @values [74, PLAYER_EVENT_ON_ENTER_TRANSPORT, "MAP", <event: number, player: Player, transport: Transport>, ""]
+     * @values [75, PLAYER_EVENT_ON_LEAVE_TRANSPORT, "MAP", <event: number, player: Player, transport: Transport>, ""]
      *
      * @proto cancel = (event, function)
      * @proto cancel = (event, function, shots)
@@ -1256,6 +1258,43 @@ namespace LuaGlobalFunctions
     int RegisterItemGossipEvent(lua_State* L)
     {
         return RegisterEntryHelper(L, Hooks::REGTYPE_ITEM_GOSSIP);
+    }
+
+    /**
+     * Registers a [Transport] event handler.
+     *
+     * In Multistate mode (default), events are either registered to the WORLD state (-1) or the MAP states (map ID). These events will only ever trigger on their respective state.
+     *
+     * In Compatibility mode, all events are registered to the WORLD state (-1).
+     *
+     * @table
+     * @columns [ID, Event, State, Parameters, Comment]
+     * @values [1, TRANSPORT_EVENT_ON_CREATE, "WORLD", <event: number, transport: Transport>, "Announced once per transport, including when a motion transport is moved to another map"]
+     * @values [2, TRANSPORT_EVENT_ON_DESTROY, "WORLD", <event: number, transport: Transport>, "Fired from the transport destructor; the handle is valid only during the call"]
+     * @values [3, TRANSPORT_EVENT_ON_UPDATE, "WORLD", <event: number, transport: Transport, diff: number>, ""]
+     * @values [4, TRANSPORT_EVENT_ON_RELOCATE, "WORLD", <event: number, transport: Transport, waypointId: number, mapId: number, x: number, y: number, z: number>, "Per waypoint, not per position update"]
+     * @values [5, TRANSPORT_EVENT_ON_ADD_PASSENGER, "WORLD", <event: number, transport: Transport, passenger: WorldObject>, "Player, Creature or GameObject; static passengers are reported when the transport's grid loads them"]
+     * @values [6, TRANSPORT_EVENT_ON_REMOVE_PASSENGER, "WORLD", <event: number, transport: Transport, passenger: WorldObject>, "Player, Creature or GameObject; static passengers are reported when they unload with the grid"]
+     * @values [7, TRANSPORT_EVENT_ON_ENTER_MAP, "WORLD", <event: number, transport: Transport, map: Map>, "Fired every time the transport is added to a map, including when it moves to another map"]
+     * @values [8, TRANSPORT_EVENT_ON_LEAVE_MAP, "WORLD", <event: number, transport: Transport, map: Map>, "Fired every time the transport is removed from a map, including the removal before a map move and before destruction"]
+     *
+     * @proto cancel = (event, function)
+     * @proto cancel = (event, function, shots)
+     *
+     * @param uint32 event : [Transport] event Id, refer to table above
+     * @param function function : function to register
+     * @param uint32 shots = 0 : the number of times the function will be called, 0 means "always call this function"
+     *
+     * @return function cancel : a function that cancels the binding when called
+     */
+    int RegisterTransportEvent(lua_State* L)
+    {
+        // Validate the id here so a stale registration fails loudly instead of
+        // silently never firing.
+        uint32 event = YLA::CHECKVAL<uint32>(L, 1);
+        if (event < 1 || event >= Hooks::TRANSPORT_EVENT_COUNT)
+            return luaL_error(L, "unknown transport event %u (valid: 1-%u)", event, uint32(Hooks::TRANSPORT_EVENT_COUNT) - 1);
+        return RegisterEventHelper(L, Hooks::REGTYPE_TRANSPORT);
     }
 
     /**
@@ -2036,7 +2075,7 @@ namespace LuaGlobalFunctions
         if (functionRef != LUA_REFNIL && functionRef != LUA_NOREF)
         {
             YLA* callingE = YLA::GetYLA(L);
-            callingE->eventMgr->globalProcessor->AddEvent(functionRef, min, max, repeats, callingE->GetSelfRef());
+            callingE->eventMgr->globalProcessor->AddEvent(functionRef, min, max, repeats, callingE->GetSelfRef(), callingE->luaGen.load(std::memory_order_acquire));
             YLA::Push(L, functionRef);
         }
         return 1;
@@ -3420,6 +3459,33 @@ namespace LuaGlobalFunctions
     }
 
     /**
+     * Unbinds event handlers for either all [Transport] events, or one type of [Transport] event.
+     *
+     * If `event_type` is `nil`, all [Transport] event handlers are cleared.
+     *
+     * Otherwise, only event handlers for `event_type` are cleared.
+     *
+     * @proto ()
+     * @proto (event_type)
+     * @param uint32 event_type : the event whose handlers will be cleared, see [Global:RegisterTransportEvent]
+     */
+    int ClearTransportEvents(lua_State* L)
+    {
+        typedef EventKey<Hooks::TransportEvents> Key;
+
+        if (lua_isnoneornil(L, 1))
+        {
+            YLA::GetYLA(L)->TransportEventBindings->Clear();
+        }
+        else
+        {
+            uint32 event_type = YLA::CHECKVAL<uint32>(L, 1);
+            YLA::GetYLA(L)->TransportEventBindings->Clear(Key((Hooks::TransportEvents)event_type));
+        }
+        return 0;
+    }
+
+    /**
      * Unbinds event handlers for either all [Unit] events, or one type of [Unit] event.
      *
      * If `event_type` is `nil`, all [Unit] event handlers are cleared.
@@ -4291,6 +4357,91 @@ namespace LuaGlobalFunctions
         }
 
         return luaL_error(L, "Invalid DBC name: %s", dbcName);
+    }
+
+    /**
+     * Returns all populated entries of the specified DBC (DatabaseClient) store.
+     *
+     * This enumerates the store directly from memory. Entries are pushed as
+     * their registered DBC entry objects, using the same types as [LookupEntry].
+     * Empty index slots (missing IDs) are skipped.
+     *
+     * @param string dbcName : The name of the DBC store (e.g., "Talent")
+     *
+     * @return table entries : array of DBC entry objects
+     */
+    int GetDBCEntries(lua_State* L)
+    {
+        const char* dbcName = YLA::CHECKVAL<const char*>(L, 1);
+
+        for (const auto& dbc : dbcRegistry)
+        {
+            if (dbc.name != dbcName)
+                continue;
+
+            uint32 count = dbc.countFunction();
+            lua_createtable(L, count, 0);
+
+            int index = 0;
+            for (uint32 i = 0; i < count; ++i)
+            {
+                const void* entry = dbc.indexFunction(i);
+                if (!entry)
+                    continue;
+
+                dbc.pushFunction(L, entry);
+                lua_rawseti(L, -2, ++index);
+            }
+
+            return 1;
+        }
+
+        return luaL_error(L, "Invalid DBC name: %s", dbcName);
+    }
+
+    /**
+     * Returns the number of index slots in the specified DBC (DatabaseClient) store.
+     *
+     * This includes empty slots, so it is the upper bound of valid IDs, not
+     * the number of populated entries.
+     *
+     * @param string dbcName : The name of the DBC store (e.g., "Talent")
+     *
+     * @return uint32 count
+     */
+    int GetDBCEntryCount(lua_State* L)
+    {
+        const char* dbcName = YLA::CHECKVAL<const char*>(L, 1);
+
+        for (const auto& dbc : dbcRegistry)
+        {
+            if (dbc.name == dbcName)
+            {
+                YLA::Push(L, dbc.countFunction());
+                return 1;
+            }
+        }
+
+        return luaL_error(L, "Invalid DBC name: %s", dbcName);
+    }
+
+    /**
+     * Returns the names of all DBC stores registered with the Lua engine.
+     *
+     * @return table names : array of DBC store names
+     */
+    int GetDBCNames(lua_State* L)
+    {
+        lua_createtable(L, (int)dbcRegistry.size(), 0);
+
+        int index = 0;
+        for (const auto& dbc : dbcRegistry)
+        {
+            YLA::Push(L, dbc.name);
+            lua_rawseti(L, -2, ++index);
+        }
+
+        return 1;
     }
 
     /**

@@ -33,6 +33,8 @@
 #include <memory>
 #include <vector>
 #include <ctime>
+#include <cstdint>
+#include <filesystem>
 #include <unordered_map>
 
 extern "C"
@@ -83,15 +85,27 @@ template<typename T> struct UniqueObjectKey;
 
 typedef std::vector<uint8> BytecodeBuffer;
 
+// Identity of a file's on-disk state. Full-resolution mtime plus size makes
+// two writes in the same second distinguishable, unlike a time_t mtime.
+struct YLAFileStamp
+{
+    std::filesystem::file_time_type modified{};
+    std::uintmax_t size = 0;
+    bool valid = false;
+
+    bool operator==(YLAFileStamp const& other) const
+    {
+        return valid == other.valid && modified == other.modified && size == other.size;
+    }
+
+    bool operator!=(YLAFileStamp const& other) const { return !(*this == other); }
+};
+
 struct GlobalCacheEntry
 {
     BytecodeBuffer bytecode;
-    std::time_t last_modified;
+    YLAFileStamp stamp;
     std::string filepath;
-
-    GlobalCacheEntry() : last_modified(0) {}
-    GlobalCacheEntry(const BytecodeBuffer& code, std::time_t modTime, const std::string& path)
-        : bytecode(code), last_modified(modTime), filepath(path) {}
 };
 
 struct LuaScript
@@ -100,6 +114,7 @@ struct LuaScript
     std::string filename;
     std::string filepath;
     std::string modulepath;
+    uint32 stateMapId = (uint32)(-1); // YLA_GLOBAL_STATE = unscoped
     LuaScript() {}
 };
 
@@ -262,18 +277,16 @@ private:
     static void _ReloadYLA();
     static void ReloadMapStateLocked(std::shared_ptr<YLA> state);
     static void LoadScriptPaths();
-    static void GetScripts(std::string path, uint32 mapId = 0);
-    static void AddScriptPath(std::string filename, const std::string& fullpath);
+    static void GetScripts(std::string path, uint32 stateMapId = YLA_GLOBAL_STATE);
+    static void AddScriptPath(std::string filename, const std::string& fullpath, uint32 stateMapId);
     static int LoadCompiledScript(lua_State* L, const std::string& filepath);
-    static std::time_t GetFileModTime(const std::string& filepath);
-    static std::time_t GetFileModTimeWithCache(const std::string& filepath);
+    static YLAFileStamp GetFileStamp(const std::string& filepath);
 
     static bool CompileScriptToGlobalCache(const std::string& filepath);
     static bool CompileMoonScriptToGlobalCache(const std::string& filepath);
     static int TryLoadFromGlobalCache(lua_State* L, const std::string& filepath);
     static int LoadScriptWithCache(lua_State* L, const std::string& filepath, bool isMoonScript, uint32* compiledCount = nullptr, uint32* cachedCount = nullptr);
     static void ClearGlobalCache();
-    static void ClearTimestampCache();
     static size_t GetGlobalCacheSize();
 
     static int StackTrace(lua_State *_L);
@@ -333,6 +346,7 @@ public:
     BindingMap< EventKey<Hooks::BGEvents> >*            BGEventBindings;
     BindingMap< EventKey<Hooks::BattlefieldEvents> >*   BattlefieldEventBindings;
     BindingMap< EventKey<Hooks::AllCreatureEvents> >*   AllCreatureEventBindings;
+    BindingMap< EventKey<Hooks::TransportEvents> >*     TransportEventBindings;
 
     BindingMap< EntryKey<Hooks::PacketEvents> >*        PacketEventBindings;
     BindingMap< EntryKey<Hooks::CreatureEvents> >*      CreatureEventBindings;
@@ -419,6 +433,8 @@ public:
     static void Push(lua_State* luastate, ObjectGuid const guid);
     static void Push(lua_State* luastate, GemPropertiesEntry const& gemProperties);
     static void Push(lua_State* luastate, SpellEntry const& spell);
+    static void Push(lua_State* luastate, TalentEntry const& talent);
+    static void Push(lua_State* luastate, TalentTabEntry const& talentTab);
     static void Push(lua_State* luastate, CreatureTemplate const* creatureTemplate);
     template<typename T>
     static void Push(lua_State* luastate, T const* ptr)
@@ -462,7 +478,7 @@ public:
 
     CreatureAI* GetAI(Creature* creature);
     InstanceData* GetInstanceData(Map* map);
-    void FreeInstanceId(uint32 instanceId);
+    void FreeInstanceId(uint32 instanceId, uint32 mapId = 0);
 
     /* Custom */
     bool OnTimedEvent(int funcRef, uint32 delay, uint32 calls, WorldObject* obj);
@@ -593,6 +609,8 @@ public:
     void OnUpdateArea(Player* pPlayer, uint32 oldArea, uint32 newArea);
     void OnUpdateZone(Player* pPlayer, uint32 newZone, uint32 newArea);
     void OnMapChanged(Player* pPlayer);
+    void OnPlayerEnterTransport(Player* pPlayer, Transport* transport);
+    void OnPlayerLeaveTransport(Player* pPlayer, Transport* transport);
     void HandleGossipSelectOption(Player* pPlayer, uint32 menuId, uint32 sender, uint32 action, const std::string& code);
     void OnLearnSpell(Player* player, uint32 spellId);
     void OnAchiComplete(Player* player, AchievementEntry const* achievement);
@@ -622,6 +640,16 @@ public:
     void OnInstallAccessory(Vehicle* vehicle, Creature* accessory);
     void OnAddPassenger(Vehicle* vehicle, Unit* passenger, int8 seatId);
     void OnRemovePassenger(Vehicle* vehicle, Unit* passenger);
+
+    /* Transport */
+    void OnTransportCreate(Transport* transport);
+    void OnTransportEnterMap(Transport* transport, Map* map);
+    void OnTransportLeaveMap(Transport* transport, Map* map);
+    void OnTransportDestroy(Transport* transport);
+    void OnTransportUpdate(Transport* transport, uint32 diff);
+    void OnTransportRelocate(Transport* transport, uint32 waypointId, uint32 mapId, float x, float y, float z);
+    void OnTransportAddPassenger(Transport* transport, WorldObject* passenger);
+    void OnTransportRemovePassenger(Transport* transport, WorldObject* passenger);
 
     /* Unit */
     void OnUnitDisplayIdChange(Unit* unit, uint32 displayId);

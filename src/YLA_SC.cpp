@@ -21,8 +21,12 @@
 #include "YlaAlive.h"
 #include "Log.h"
 #include "LuaEngine.h"
+#include "YLACreatureAI.h"
+#include "YLATransportEvents.h"
+#include "Map.h"
 #include "Pet.h"
 #include "Player.h"
+#include "Transport.h"
 #include "Vehicle.h"
 #include "ScriptMgr.h"
 #include "ScriptedGossip.h"
@@ -32,6 +36,13 @@ class YLA_AllCreatureScript : public AllCreatureScript
 {
 public:
     YLA_AllCreatureScript() : AllCreatureScript("YLA_AllCreatureScript") { }
+
+    CreatureAI* GetCreatureAI(Creature* creature) const override
+    {
+        if (YLA_CreatureHasNativeScript(creature))
+            return nullptr;
+        return YLA::GetMapStateOrGlobal(creature->GetMapId(), creature->GetInstanceId())->GetAI(creature);
+    }
 
     bool CanCreatureGossipHello(Player* player, Creature* creature) override
     {
@@ -61,7 +72,8 @@ public:
         E->OnAllCreatureAddToWorld(creature);
 
         if (creature->IsGuardian() && creature->ToTempSummon() && creature->ToTempSummon()->GetSummonerGUID().IsPlayer())
-            E->OnPetAddedToWorld(creature->ToTempSummon()->GetSummonerUnit()->ToPlayer(), creature);
+            if (Player* summoner = creature->ToTempSummon()->GetSummonerUnit() ? creature->ToTempSummon()->GetSummonerUnit()->ToPlayer() : nullptr)
+                E->OnPetAddedToWorld(summoner, creature);
     }
 
     void OnCreatureRemoveWorld(Creature* creature) override
@@ -89,13 +101,6 @@ public:
         return false;
     }
 
-    CreatureAI* GetCreatureAI(Creature* creature) const override
-    {
-        if (CreatureAI* luaAI = YLA::GetMapStateOrGlobal(creature->GetMapId(), creature->GetInstanceId())->GetAI(creature))
-            return luaAI;
-        return nullptr;
-    }
-
     void OnCreatureSelectLevel(const CreatureTemplate* cinfo, Creature* creature) override
     {
         YLA::GetMapStateOrGlobal(creature->GetMapId(), creature->GetInstanceId())->OnAllCreatureSelectLevel(cinfo, creature);
@@ -104,6 +109,133 @@ public:
     void OnBeforeCreatureSelectLevel(const CreatureTemplate* cinfo, Creature* creature, uint8& level) override
     {
         YLA::GetMapStateOrGlobal(creature->GetMapId(), creature->GetInstanceId())->OnAllCreatureBeforeSelectLevel(cinfo, creature, level);
+    }
+
+    void OnAllCreatureUpdate(Creature* creature, uint32 diff) override
+    {
+        if (YLA_CreatureUsesLuaAI(creature))
+            return;
+        YLA::GetMapStateOrGlobal(creature->GetMapId(), creature->GetInstanceId())->UpdateAI(creature, diff);
+    }
+
+    void OnCreatureSpawn(Creature* creature) override
+    {
+        if (YLA_CreatureUsesLuaAI(creature))
+            return;
+        YLA::GetMapStateOrGlobal(creature->GetMapId(), creature->GetInstanceId())->JustRespawned(creature);
+    }
+
+    void OnCreatureMovementInform(Creature* creature, uint32 type, uint32 id) override
+    {
+        if (YLA_CreatureUsesLuaAI(creature))
+            return;
+        YLA::GetMapStateOrGlobal(creature->GetMapId(), creature->GetInstanceId())->MovementInform(creature, type, id);
+    }
+
+    void OnCreatureDamageTaken(Creature* creature, Unit* attacker, uint32& damage) override
+    {
+        if (YLA_CreatureUsesLuaAI(creature))
+            return;
+        YLA::GetMapStateOrGlobal(creature->GetMapId(), creature->GetInstanceId())->DamageTaken(creature, attacker, damage);
+    }
+
+    void OnCreatureReachedHome(Creature* creature) override
+    {
+        if (YLA_CreatureUsesLuaAI(creature))
+            return;
+        YLA::GetMapStateOrGlobal(creature->GetMapId(), creature->GetInstanceId())->JustReachedHome(creature);
+    }
+
+    void OnCreatureMoveInLineOfSight(Creature* creature, Unit* who) override
+    {
+        if (YLA_CreatureUsesLuaAI(creature))
+            return;
+        YLA::GetMapStateOrGlobal(creature->GetMapId(), creature->GetInstanceId())->MoveInLineOfSight(creature, who);
+    }
+
+    void OnCreatureKilledUnit(Creature* creature, Unit* victim) override
+    {
+        if (YLA_CreatureUsesLuaAI(creature))
+            return;
+        YLA::GetMapStateOrGlobal(creature->GetMapId(), creature->GetInstanceId())->KilledUnit(creature, victim);
+    }
+
+    void OnCreaturePreCombat(Creature* creature, Unit* target) override
+    {
+        if (YLA_CreatureUsesLuaAI(creature))
+            return;
+        YLA::GetMapStateOrGlobal(creature->GetMapId(), creature->GetInstanceId())->AttackStart(creature, target);
+    }
+
+    void OnCreatureHitBySpell(Creature* creature, WorldObject* caster, SpellInfo const* spell) override
+    {
+        if (YLA_CreatureUsesLuaAI(creature))
+            return;
+        YLA::GetMapStateOrGlobal(creature->GetMapId(), creature->GetInstanceId())->SpellHit(creature, caster, spell);
+    }
+
+    void OnCreatureSpellHitTarget(Creature* creature, WorldObject* target, SpellInfo const* spell) override
+    {
+        if (YLA_CreatureUsesLuaAI(creature))
+            return;
+        YLA::GetMapStateOrGlobal(creature->GetMapId(), creature->GetInstanceId())->SpellHitTarget(creature, target, spell);
+    }
+
+    void OnCreatureSummoned(Creature* creature, WorldObject* summoner) override
+    {
+        if (YLA_CreatureUsesLuaAI(creature))
+            return;
+        if (Unit* unit = summoner ? summoner->ToUnit() : nullptr)
+            YLA::GetMapStateOrGlobal(creature->GetMapId(), creature->GetInstanceId())->OnSummoned(creature, unit);
+    }
+
+    void OnCreatureJustSummoned(Creature* creature, Creature* summon) override
+    {
+        if (YLA_CreatureUsesLuaAI(creature))
+            return;
+        YLA::GetMapStateOrGlobal(creature->GetMapId(), creature->GetInstanceId())->JustSummoned(creature, summon);
+    }
+
+    void OnCreatureSummonedDespawn(Creature* creature, Creature* summon) override
+    {
+        if (YLA_CreatureUsesLuaAI(creature))
+            return;
+        YLA::GetMapStateOrGlobal(creature->GetMapId(), creature->GetInstanceId())->SummonedCreatureDespawn(creature, summon);
+    }
+
+    void OnCreatureSummonedDies(Creature* creature, Creature* summon, Unit* killer) override
+    {
+        if (YLA_CreatureUsesLuaAI(creature))
+            return;
+        YLA::GetMapStateOrGlobal(creature->GetMapId(), creature->GetInstanceId())->SummonedCreatureDies(creature, summon, killer);
+    }
+
+    void OnCreatureReceiveEmote(Creature* creature, Player* player, uint32 emoteId) override
+    {
+        if (YLA_CreatureUsesLuaAI(creature))
+            return;
+        YLA::GetMapStateOrGlobal(creature->GetMapId(), creature->GetInstanceId())->ReceiveEmote(creature, player, emoteId);
+    }
+
+    void OnCreatureCorpseRemoved(Creature* creature, uint32& respawnDelay) override
+    {
+        if (YLA_CreatureUsesLuaAI(creature))
+            return;
+        YLA::GetMapStateOrGlobal(creature->GetMapId(), creature->GetInstanceId())->CorpseRemoved(creature, respawnDelay);
+    }
+
+    void OnCreatureOwnerAttackedBy(Creature* creature, Unit* attacker) override
+    {
+        if (YLA_CreatureUsesLuaAI(creature))
+            return;
+        YLA::GetMapStateOrGlobal(creature->GetMapId(), creature->GetInstanceId())->OwnerAttackedBy(creature, attacker);
+    }
+
+    void OnCreatureOwnerAttacked(Creature* creature, Unit* target) override
+    {
+        if (YLA_CreatureUsesLuaAI(creature))
+            return;
+        YLA::GetMapStateOrGlobal(creature->GetMapId(), creature->GetInstanceId())->OwnerAttacked(creature, target);
     }
 };
 
@@ -272,7 +404,7 @@ public:
 
     void OnDestroyInstance(MapInstanced* /*mapInstanced*/, Map* map) override
     {
-        YLA::GetMapStateOrGlobal(map->GetId(), map->GetInstanceId())->FreeInstanceId(map->GetInstanceId());
+        YLA::GetMapStateOrGlobal(map->GetId(), map->GetInstanceId())->FreeInstanceId(map->GetInstanceId(), map->GetId());
     }
 
     void OnCreateMap(Map* map) override
@@ -490,6 +622,8 @@ public:
 
     void OnCreate(Group* group, Player* leader) override
     {
+        if (!leader)
+            return;
         gYLA->OnCreate(group, leader->GetGUID(), group->GetGroupType());
     }
 };
@@ -607,6 +741,8 @@ public:
 
     void OnPetAddToWorld(Pet* pet) override
     {
+        if (!pet || !pet->GetOwner())
+            return;
         YLA::GetMapStateOrGlobal(pet->GetMapId(), pet->GetInstanceId())->OnPetAddedToWorld(pet->GetOwner(), pet);
     }
 };
@@ -1021,6 +1157,8 @@ public:
     // MAP
     void OnPlayerCreatureKilledByPet(Player* player, Creature* killed) override
     {
+        if (!player)
+            return;
         YLA::GetMapStateOrGlobal(player->GetMapId(), player->GetInstanceId())->OnCreatureKilledByPet(player, killed);
     }
 
@@ -1155,6 +1293,62 @@ public:
     void OnRemovePassenger(Vehicle* veh, Unit* passenger) override
     {
         YLA::GetMapStateOrGlobal(veh->GetBase()->GetMapId(), veh->GetBase()->GetInstanceId())->OnRemovePassenger(veh, passenger);
+    }
+};
+
+class YLA_TransportScript : public TransportScript
+{
+public:
+    YLA_TransportScript() : TransportScript("YLA_TransportScript") { }
+
+    // The script is not bound to a transport through a database ScriptName; it observes
+    // every transport. Without this, the core defers it to AddALScripts and drops it,
+    // because no `script_names` row exists for this name.
+    [[nodiscard]] bool IsDatabaseBound() const override { return false; }
+
+    // Every world starts with YLA enabled, so the transport is live as soon as this runs.
+    void OnTransportCreate(Transport* transport) override
+    {
+        YLA::GetMapStateOrGlobal(transport->GetMapId(), transport->GetInstanceId())->OnTransportCreate(transport);
+    }
+
+    void OnTransportEnterMap(Transport* transport, Map* map) override
+    {
+        YLA::GetMapStateOrGlobal(map->GetId(), map->GetInstanceId())->OnTransportEnterMap(transport, map);
+    }
+
+    void OnTransportLeaveMap(Transport* transport, Map* map) override
+    {
+        YLA::GetMapStateOrGlobal(map->GetId(), map->GetInstanceId())->OnTransportLeaveMap(transport, map);
+    }
+
+    void OnTransportDestroy(Transport* transport) override
+    {
+        YLA::GetMapStateOrGlobal(transport->GetMapId(), transport->GetInstanceId())->OnTransportDestroy(transport);
+    }
+
+    void OnAddPassenger(Transport* transport, WorldObject* passenger) override
+    {
+        if (!passenger)
+            return;
+        YLABroadcastTransportPassengerAdded(transport, passenger);
+    }
+
+    void OnRemovePassenger(Transport* transport, WorldObject* passenger) override
+    {
+        if (!passenger)
+            return;
+        YLABroadcastTransportPassengerRemoved(transport, passenger);
+    }
+
+    void OnTransportUpdate(Transport* transport, uint32 diff) override
+    {
+        YLA::GetMapStateOrGlobal(transport->GetMapId(), transport->GetInstanceId())->OnTransportUpdate(transport, diff);
+    }
+
+    void OnRelocate(Transport* transport, uint32 waypointId, uint32 mapId, float x, float y, float z) override
+    {
+        YLA::GetMapStateOrGlobal(transport->GetMapId(), transport->GetInstanceId())->OnTransportRelocate(transport, waypointId, mapId, x, y, z);
     }
 };
 
@@ -1391,6 +1585,27 @@ public:
         if (!unit) return;
         YLA::GetMapStateOrGlobal(unit->GetMapId(), unit->GetInstanceId())->OnUnitShapeshiftForm(unit, form);
     }
+
+    void OnUnitEnterCombat(Unit* unit, Unit* victim) override
+    {
+        if (!unit || !unit->IsCreature()) return;
+        if (YLA_CreatureUsesLuaAI(unit->ToCreature())) return;
+        YLA::GetMapStateOrGlobal(unit->GetMapId(), unit->GetInstanceId())->EnterCombat(unit->ToCreature(), victim);
+    }
+
+    void OnUnitEnterEvadeMode(Unit* unit, uint8 /*evadeReason*/) override
+    {
+        if (!unit || !unit->IsCreature()) return;
+        if (YLA_CreatureUsesLuaAI(unit->ToCreature())) return;
+        YLA::GetMapStateOrGlobal(unit->GetMapId(), unit->GetInstanceId())->EnterEvadeMode(unit->ToCreature());
+    }
+
+    void OnUnitDeath(Unit* unit, Unit* killer) override
+    {
+        if (!unit || !unit->IsCreature()) return;
+        if (YLA_CreatureUsesLuaAI(unit->ToCreature())) return;
+        YLA::GetMapStateOrGlobal(unit->GetMapId(), unit->GetInstanceId())->JustDied(unit->ToCreature(), killer);
+    }
 };
 
 void AddSC_YLA()
@@ -1415,6 +1630,7 @@ void AddSC_YLA()
     new YLA_SpellSC();
     new YLA_TicketScript();
     new YLA_VehicleScript();
+    new YLA_TransportScript();
     new YLA_WorldObjectScript();
     new YLA_WorldScript();
     new YLA_UnitScript();

@@ -31,6 +31,7 @@
 #include <thread>
 #include <vector>
 #include <ctime>
+#include <cctype>
 #include <sys/stat.h>
 #include <unordered_map>
 
@@ -80,7 +81,6 @@ std::shared_mutex YLA::worldDataMutex;
 
 // Global bytecode cache that survives YLA reloads
 static std::unordered_map<std::string, GlobalCacheEntry> globalBytecodeCache;
-static std::unordered_map<std::string, std::time_t> timestampCache;
 static std::mutex globalCacheMutex;
 
 extern void RegisterFunctions(YLA* E);
@@ -351,8 +351,6 @@ void YLA::LoadScriptPaths()
     lua_scripts.clear();
     lua_extensions.clear();
 
-    ClearTimestampCache();
-
     lua_folderpath = YLAConfig::GetInstance().GetScriptPath();
     const std::string& lua_path_extra = static_cast<std::string>(YLAConfig::GetInstance().GetRequirePath());
     const std::string& lua_cpath_extra = static_cast<std::string>(YLAConfig::GetInstance().GetRequireCPath());
@@ -368,7 +366,7 @@ void YLA::LoadScriptPaths()
     lua_requirepath.clear();
     lua_requirecpath.clear();
 
-    GetScripts(lua_folderpath, 0);
+    GetScripts(lua_folderpath);
 
     // append our custom require paths and cpaths if the config variables are not empty
     if (!lua_path_extra.empty())
@@ -563,6 +561,7 @@ PlayerEventBindings(NULL),
 GuildEventBindings(NULL),
 GroupEventBindings(NULL),
 VehicleEventBindings(NULL),
+TransportEventBindings(NULL),
 BGEventBindings(NULL),
 BattlefieldEventBindings(NULL),
 AllCreatureEventBindings(NULL),
@@ -674,6 +673,7 @@ void YLA::CreateBindStores()
     GuildEventBindings       = new BindingMap< EventKey<Hooks::GuildEvents> >(L);
     GroupEventBindings       = new BindingMap< EventKey<Hooks::GroupEvents> >(L);
     VehicleEventBindings     = new BindingMap< EventKey<Hooks::VehicleEvents> >(L);
+    TransportEventBindings   = new BindingMap< EventKey<Hooks::TransportEvents> >(L);
     UnitEventBindings        = new BindingMap< EventKey<Hooks::UnitEvents> >(L);
     BGEventBindings          = new BindingMap< EventKey<Hooks::BGEvents> >(L);
     BattlefieldEventBindings = new BindingMap< EventKey<Hooks::BattlefieldEvents> >(L);
@@ -704,6 +704,7 @@ void YLA::DestroyBindStores()
     delete GuildEventBindings;
     delete GroupEventBindings;
     delete VehicleEventBindings;
+    delete TransportEventBindings;
     delete UnitEventBindings;
     delete AllCreatureEventBindings;
 
@@ -731,6 +732,7 @@ void YLA::DestroyBindStores()
     GuildEventBindings = NULL;
     GroupEventBindings = NULL;
     VehicleEventBindings = NULL;
+    TransportEventBindings = NULL;
     UnitEventBindings = NULL;
     AllCreatureEventBindings = NULL;
 
@@ -754,7 +756,7 @@ void YLA::DestroyBindStores()
     CreatureUniqueBindings = NULL;
 }
 
-void YLA::AddScriptPath(std::string filename, const std::string& fullpath)
+void YLA::AddScriptPath(std::string filename, const std::string& fullpath, uint32 stateMapId)
 {
     YLA_LOG_DEBUG("[YLA]: AddScriptPath Checking file `{}`", fullpath);
 
@@ -775,6 +777,7 @@ void YLA::AddScriptPath(std::string filename, const std::string& fullpath)
     script.filename = filename;
     script.filepath = fullpath;
     script.modulepath = fullpath.substr(0, fullpath.length() - filename.length() - ext.length());
+    script.stateMapId = stateMapId;
     if (extension)
         lua_extensions.push_back(script);
     else
@@ -782,29 +785,29 @@ void YLA::AddScriptPath(std::string filename, const std::string& fullpath)
     YLA_LOG_DEBUG("[YLA]: AddScriptPath add path `{}`", fullpath);
 }
 
-std::time_t YLA::GetFileModTime(const std::string& filepath)
+YLAFileStamp YLA::GetFileStamp(const std::string& filepath)
 {
-    struct stat fileInfo;
-    if (stat(filepath.c_str(), &fileInfo) == 0)
-        return fileInfo.st_mtime;
-    return 0;
-}
+    YLAFileStamp stamp;
 
-std::time_t YLA::GetFileModTimeWithCache(const std::string& filepath)
-{
-    auto it = timestampCache.find(filepath);
-    if (it != timestampCache.end())
-        return it->second;
-    
-    std::time_t modTime = GetFileModTime(filepath);
-    timestampCache[filepath] = modTime;
-    return modTime;
+    std::error_code ec;
+    stamp.modified = std::filesystem::last_write_time(filepath, ec);
+    if (ec)
+        return stamp;
+
+    stamp.size = std::filesystem::file_size(filepath, ec);
+    if (ec)
+        return YLAFileStamp{};
+
+    stamp.valid = true;
+    return stamp;
 }
 
 bool YLA::CompileScriptToGlobalCache(const std::string& filepath)
 {
     std::lock_guard<std::mutex> lock(globalCacheMutex);
-    
+
+    YLAFileStamp before = GetFileStamp(filepath);
+
     lua_State* tempL = luaL_newstate();
     if (!tempL)
         return false;
@@ -816,10 +819,17 @@ bool YLA::CompileScriptToGlobalCache(const std::string& filepath)
         return false;
     }
 
-    std::time_t modTime = GetFileModTime(filepath);
-    
+    // Sample the file again after the read. If it moved in between, the
+    // bytecode does not belong to any single on-disk version; do not cache it.
+    YLAFileStamp after = GetFileStamp(filepath);
+    if (!before.valid || before != after)
+    {
+        lua_close(tempL);
+        return false;
+    }
+
     auto& cacheEntry = globalBytecodeCache[filepath];
-    cacheEntry.last_modified = modTime;
+    cacheEntry.stamp = after;
     cacheEntry.filepath = filepath;
     cacheEntry.bytecode.clear();
     cacheEntry.bytecode.reserve(1024);
@@ -852,7 +862,9 @@ bool YLA::CompileScriptToGlobalCache(const std::string& filepath)
 bool YLA::CompileMoonScriptToGlobalCache(const std::string& filepath)
 {
     std::lock_guard<std::mutex> lock(globalCacheMutex);
-    
+
+    YLAFileStamp before = GetFileStamp(filepath);
+
     lua_State* tempL = luaL_newstate();
     if (!tempL)
         return false;
@@ -874,10 +886,15 @@ bool YLA::CompileMoonScriptToGlobalCache(const std::string& filepath)
         return false;
     }
 
-    std::time_t modTime = GetFileModTime(filepath);
-    
+    YLAFileStamp after = GetFileStamp(filepath);
+    if (!before.valid || before != after)
+    {
+        lua_close(tempL);
+        return false;
+    }
+
     auto& cacheEntry = globalBytecodeCache[filepath];
-    cacheEntry.last_modified = modTime;
+    cacheEntry.stamp = after;
     cacheEntry.filepath = filepath;
     cacheEntry.bytecode.clear();
     cacheEntry.bytecode.reserve(2048);
@@ -914,9 +931,11 @@ int YLA::TryLoadFromGlobalCache(lua_State* L, const std::string& filepath)
     auto it = globalBytecodeCache.find(filepath);
     if (it == globalBytecodeCache.end() || it->second.bytecode.empty())
         return LUA_ERRFILE;
-    
-    std::time_t currentModTime = GetFileModTimeWithCache(filepath);
-    if (it->second.last_modified != currentModTime || currentModTime == 0)
+
+    // Full-resolution mtime plus size: a same-second rewrite or an edit that
+    // keeps the length is still detected.
+    YLAFileStamp current = GetFileStamp(filepath);
+    if (!current.valid || current != it->second.stamp)
         return LUA_ERRFILE;
     
     return luaL_loadbuffer(L, reinterpret_cast<const char*>(it->second.bytecode.data()), it->second.bytecode.size(), filepath.c_str());
@@ -971,14 +990,7 @@ void YLA::ClearGlobalCache()
 {
     std::lock_guard<std::mutex> lock(globalCacheMutex);
     globalBytecodeCache.clear();
-    timestampCache.clear();
     YLA_LOG_INFO("[YLA]: Global bytecode cache cleared");
-}
-
-void YLA::ClearTimestampCache()
-{
-    std::lock_guard<std::mutex> lock(globalCacheMutex);
-    timestampCache.clear();
 }
 
 size_t YLA::GetGlobalCacheSize()
@@ -1004,8 +1016,34 @@ int YLA::LoadCompiledScript(lua_State* L, const std::string& filepath)
     return luaL_loadbuffer(L, buffer.data(), fileSize, filepath.c_str());
 }
 
+// Reads the leading digits of a folder name as a state map ID
+static bool GetFolderStateMapId(const std::string& folderName, uint32& stateMapId)
+{
+    std::string digits;
+    for (char c : folderName)
+    {
+        if (!std::isdigit(static_cast<unsigned char>(c)))
+            break;
+        digits += c;
+    }
+
+    if (digits.empty())
+        return false;
+
+    try
+    {
+        stateMapId = static_cast<uint32>(std::stoul(digits));
+    }
+    catch (std::exception&)
+    {
+        return false;
+    }
+
+    return true;
+}
+
 // Finds lua script files from given path (including subdirectories) and pushes them to scripts
-void YLA::GetScripts(std::string path, uint32 mapId)
+void YLA::GetScripts(std::string path, uint32 stateMapId)
 {
     YLA_LOG_DEBUG("[YLA]: GetScripts from path `{}`", path);
 
@@ -1042,9 +1080,10 @@ void YLA::GetScripts(std::string path, uint32 mapId)
             if (boost::filesystem::is_directory(dir_iter->status()))
             {
                 std::string folderName = dir_iter->path().filename().generic_string();
-                if (!YLAConfig::GetInstance().ShouldMapLoadYLAByFolderName(folderName, mapId))
-                    continue;
-                GetScripts(fullpath, mapId);
+                uint32 folderStateMapId = stateMapId;
+                if (folderStateMapId == YLA_GLOBAL_STATE)
+                    GetFolderStateMapId(folderName, folderStateMapId);
+                GetScripts(fullpath, folderStateMapId);
                 continue;
             }
 
@@ -1052,7 +1091,7 @@ void YLA::GetScripts(std::string path, uint32 mapId)
             {
                 // was file, try add
                 std::string filename = dir_iter->path().filename().generic_string();
-                AddScriptPath(filename, fullpath);
+                AddScriptPath(filename, fullpath, stateMapId);
             }
         }
     }
@@ -1093,9 +1132,8 @@ void YLA::RunScriptsLocked(bool fireOpenEvent)
     int modules = lua_gettop(L);
     for (ScriptList::const_iterator it = scripts->begin(); it != scripts->end(); ++it)
     {
-        // Filter by map-prefixed subdirectory (e.g. lua_scripts/0/, lua_scripts/1_...)
-        std::string folderName = boost::filesystem::path(it->modulepath).filename().generic_string();
-        if (!YLAConfig::GetInstance().ShouldMapLoadYLAByFolderName(folderName, stateMapId))
+        // Skip scripts scoped to a different state by a numeric folder ancestor
+        if (it->stateMapId != YLA_GLOBAL_STATE && it->stateMapId != stateMapId)
             continue;
 
         // Check that no duplicate names exist
@@ -1396,6 +1434,9 @@ void YLA::Push(lua_State* luastate, WorldObject const* obj)
         case TYPEID_CORPSE:
             Push(luastate, obj->ToCorpse());
             break;
+        case TYPEID_DYNAMICOBJECT:
+            Push(luastate, obj->ToDynObject());
+            break;
         default:
             YLATemplate<WorldObject>::Push(luastate, obj);
     }
@@ -1421,6 +1462,9 @@ void YLA::Push(lua_State* luastate, Object const* obj)
         case TYPEID_CORPSE:
             Push(luastate, obj->ToCorpse());
             break;
+        case TYPEID_DYNAMICOBJECT:
+            Push(luastate, obj->ToDynObject());
+            break;
         default:
             YLATemplate<Object>::Push(luastate, obj);
     }
@@ -1438,6 +1482,16 @@ void YLA::Push(lua_State* luastate, GemPropertiesEntry const& gemProperties)
 void YLA::Push(lua_State* luastate, SpellEntry const& spell)
 {
     Push(luastate, &spell);
+}
+
+void YLA::Push(lua_State* luastate, TalentEntry const& talent)
+{
+    Push(luastate, &talent);
+}
+
+void YLA::Push(lua_State* luastate, TalentTabEntry const& talentTab)
+{
+    Push(luastate, &talentTab);
 }
 
 void YLA::Push(lua_State* luastate, CreatureTemplate const* creatureTemplate)
@@ -1641,7 +1695,7 @@ YLAObject* YLA::CHECKTYPE(lua_State* luastate, int narg, const char* tname, bool
 
     YLAObject** ptrHold = static_cast<YLAObject**>(lua_touserdata(luastate, narg));
 
-    if (!ptrHold || (tname && (*ptrHold)->GetTypeName() != tname))
+    if (!ptrHold || (tname && !(*ptrHold)->IsA(tname)))
     {
         if (error)
         {
@@ -1731,6 +1785,16 @@ int YLA::Register(lua_State* L, uint8 regtype, uint32 entry, ObjectGuid guid, ui
                 auto key = EventKey<Hooks::VehicleEvents>((Hooks::VehicleEvents)event_id);
                 bindingID = VehicleEventBindings->Insert(key, functionRef, shots);
                 createCancelCallback(L, bindingID, VehicleEventBindings);
+                return 1; // Stack: callback
+            }
+            break;
+
+        case Hooks::REGTYPE_TRANSPORT:
+            if (event_id < Hooks::TRANSPORT_EVENT_COUNT)
+            {
+                auto key = EventKey<Hooks::TransportEvents>((Hooks::TransportEvents)event_id);
+                bindingID = TransportEventBindings->Insert(key, functionRef, shots);
+                createCancelCallback(L, bindingID, TransportEventBindings);
                 return 1; // Stack: callback
             }
             break;
@@ -2135,7 +2199,7 @@ void YLA::CreateInstanceData(Map const* map)
  * Unrefs the instanceId related events and data
  * Does all required actions for when an instance is freed.
  */
-void YLA::FreeInstanceId(uint32 instanceId)
+void YLA::FreeInstanceId(uint32 instanceId, uint32 mapId /* = 0 */)
 {
     // This state's lock (never global): every other binding access runs
     // under this same state lock, so Clear/unref cannot race Lua use.
@@ -2144,20 +2208,34 @@ void YLA::FreeInstanceId(uint32 instanceId)
     if (!YLAConfig::GetInstance().IsYLAEnabled())
         return;
 
+    // Use mapId if provided (RegisterMapEvent bindings keyed by mapId), else fall back to instanceId.
+    uint32 mapKey = mapId != 0 ? mapId : instanceId;
+
     for (int i = 1; i < Hooks::INSTANCE_EVENT_COUNT; ++i)
     {
-        auto key = EntryKey<Hooks::InstanceEvents>((Hooks::InstanceEvents)i, instanceId);
+        auto instanceKey = EntryKey<Hooks::InstanceEvents>((Hooks::InstanceEvents)i, instanceId);
+        auto mapKeyEntry = EntryKey<Hooks::InstanceEvents>((Hooks::InstanceEvents)i, mapKey);
 
-        if (MapEventBindings->HasBindingsFor(key))
-            MapEventBindings->Clear(key);
+        if (MapEventBindings->HasBindingsFor(mapKeyEntry))
+            MapEventBindings->Clear(mapKeyEntry);
 
-        if (InstanceEventBindings->HasBindingsFor(key))
-            InstanceEventBindings->Clear(key);
+        if (InstanceEventBindings->HasBindingsFor(instanceKey))
+            InstanceEventBindings->Clear(instanceKey);
 
         if (instanceDataRefs.find(instanceId) != instanceDataRefs.end())
         {
             luaL_unref(L, LUA_REGISTRYINDEX, instanceDataRefs[instanceId]);
             instanceDataRefs.erase(instanceId);
+        }
+
+        if (mapId != 0)
+        {
+            auto mapRef = continentDataRefs.find(mapId);
+            if (mapRef != continentDataRefs.end())
+            {
+                luaL_unref(L, LUA_REGISTRYINDEX, mapRef->second);
+                continentDataRefs.erase(mapRef);
+            }
         }
     }
 }
