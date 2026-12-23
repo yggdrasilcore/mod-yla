@@ -670,14 +670,19 @@ namespace LuaItem
     }
 
     /**
-     * Sets the text of the [Item].
+     * Sets the text of the [Item] and marks it as readable.
      *
-     * @param string text
+     * @param string text : empty text removes the readable flag
      */
     int SetText(lua_State* L, Item* item)
     {
         std::string text = YLA::CHECKVAL<std::string>(L, 2);
         item->SetText(text);
+
+        if (text.empty())
+            item->RemoveFlag(ITEM_FIELD_FLAGS, ITEM_FIELD_FLAG_READABLE);
+        else
+            item->SetFlag(ITEM_FIELD_FLAGS, ITEM_FIELD_FLAG_READABLE);
 
         if (Player* owner = item->GetOwner())
             item->SetState(ITEM_CHANGED, owner);
